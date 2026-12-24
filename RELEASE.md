@@ -1,7 +1,6 @@
-## 1.1.0
+## 1.2.0
 
-- Hamısı zay olan malın xərci ümumi mənfəətdən çıxılır.
-- Excel-dən köçürəndə sütunlar əvvəlcə göstərilir və dəyişdirilə bilir. Sətrin cəmi olan çəki, qiymət və həcm saya bölünür.
-- Hər partiya öz ƏDV və gömrük yığımı dərəcələrini saxlayır. Ayarlardakı dəyişiklik yalnız yeni partiyalara aiddir.
+- Proqram açılanda yeni versiyanı özü yoxlayır. "İndi yenilə" basanda endirir, quraşdırır və yenidən açılır. Partiyalar qalır.
+- Kömək menyusu: "Yeniləməni yoxla" və versiya nömrəsi.
 
-**Yeniləmə:** proqramı bağlayın, `Maya-Hesablama-Setup.exe` faylını köhnənin üstünə quraşdırın. Köhnəni silmək lazım deyil, partiyalar qalır. Mavi xəbərdarlıqda: More info → Run anyway. Windows 10/11 (64-bit).
+**1.0.0 və 1.1.0-dan keçid:** bu dəfə `Maya-Hesablama-Setup.exe` faylını əl ilə köhnənin üstünə quraşdırın. Bundan sonra yeniləmələr proqramın içində gələcək. Mavi xəbərdarlıqda: More info → Run anyway. Windows 10/11 (64-bit).
