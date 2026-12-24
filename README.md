@@ -1,6 +1,6 @@
 # Maya Hesablama
 
-Xaricdən gətirilən avtomobil ehtiyat hissələrinin maya dəyərini hesablayan Windows proqramı. İnternetsiz işləyir, məlumatlar istifadəçinin öz kompüterində saxlanır.
+Xaricdən gətirilən avtomobil ehtiyat hissələrinin maya dəyərini hesablayan, anbarı və satışı aparan Windows proqramı. İnternetsiz işləyir (internet yalnız yeniləmə və Mərkəzi Bank məzənnəsi üçündür), məlumatlar istifadəçinin öz kompüterində saxlanır.
 
 ## Quraşdırma
 
@@ -15,5 +15,7 @@ Ehtiyat nüsxə: **Fayl → Ehtiyat nüsxə saxla**.
 ## Tərtibatçı üçün
 
 - `app/calc.js`: hesablama, `app/index.html`: pəncərə, `main.js`: yaddaş və menyu.
+- `app/trade.js`: anbar, satış, alış hesabı. `nusxe.js`: gündəlik nüsxə.
+- `lisenziya.js`: lisenziya. `lisenziya.json`-da `publicKey` boşdursa, lisenziya tələb olunmur. Satıcının gizli açarını heç vaxt bura qoymayın.
 - `npm ci`, sonra `npm start`; Setup üçün `npm run setup` (Windows-da).
 - `main` budağına göndərilən hər dəyişiklik Windows-da yığılır, quraşdırılır və yoxlanır. `package.json`-da versiya artırılanda yeni buraxılış yaranır.

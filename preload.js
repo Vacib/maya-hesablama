@@ -1,2 +1,3 @@
 const {contextBridge,ipcRenderer:i}=require('electron');
-contextBridge.exposeInMainWorld('maya',{all:()=>i.invoke('all'),set:(k,v)=>i.invoke('set',k,v),del:k=>i.invoke('del',k),save:(n,b)=>i.invoke('save',n,b)});
+const api={};for(const k of ['all','set','del','save','cbar','template','pdf','bkInfo','bkPick','bkNow','bkOff','lic','licSet','licCreate','licMake','licExport','licImport'])api[k]=(...a)=>i.invoke(k,...a);
+contextBridge.exposeInMainWorld('maya',api);

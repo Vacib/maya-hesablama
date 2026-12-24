@@ -1,9 +1,11 @@
-const {app,BrowserWindow,Menu,dialog,ipcMain,shell}=require('electron'),fs=require('fs'),path=require('path');
+const {app,BrowserWindow,Menu,dialog,ipcMain,shell,net}=require('electron'),fs=require('fs'),path=require('path'),NX=require('./nusxe');
+require('./app/calc.js');require('./app/import.js');require('./app/trade.js');
+const today=()=>{const d=new Date();return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-')};
 if(process.env.MAYA_DATA)app.setPath('userData',process.env.MAYA_DATA);
 if(!app.requestSingleInstanceLock())app.quit();
 const dir=()=>app.getPath('userData'),file=()=>path.join(dir(),'maya-data.json');
 let win,data={},done=false;
-const valid=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>/^(shipments|config)\//.test(k)&&o[k]&&typeof o[k]==='object');
+const valid=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>/^(shipments|config|sales|parts)\//.test(k)&&o[k]&&typeof o[k]==='object');
 function load(){
   if(!fs.existsSync(file()))return;
   for(const p of [file(),file()+'.bak'])try{const o=JSON.parse(fs.readFileSync(p,'utf8'));if(valid(o)){data=o;keepOld();return}}catch(e){}
@@ -20,9 +22,33 @@ function write(next){ // əvvəl müvəqqəti fayla yazılır ki, işıq sönən
 ipcMain.handle('all',()=>data);
 ipcMain.handle('set',(e,k,v)=>{const n={...data,[k]:v};if(!valid(n))throw Error('bad');write(n)});
 ipcMain.handle('del',(e,k)=>{const n={...data};delete n[k];write(n)});
-ipcMain.handle('save',async(e,name,buf)=>{
-  const r=await dialog.showSaveDialog(win,{title:'Excel faylını saxla',defaultPath:path.join(app.getPath('documents'),path.basename(name)),filters:[{name:'Excel',extensions:['xlsx']}]});
-  if(r.canceled)return false;fs.writeFileSync(r.filePath,Buffer.from(buf));shell.showItemInFolder(r.filePath);return true});
+async function saveAs(name,buf){const ext=path.extname(name).slice(1);
+  const r=await dialog.showSaveDialog(win,{title:'Faylı saxla',defaultPath:path.join(app.getPath('documents'),path.basename(name)),filters:[{name:ext==='pdf'?'PDF':'Excel',extensions:[ext]}]});
+  if(r.canceled)return'';fs.writeFileSync(r.filePath,Buffer.from(buf));return r.filePath}
+ipcMain.handle('save',async(e,name,buf)=>{const f=await saveAs(name,buf);if(f)shell.showItemInFolder(f);return !!f});
+ipcMain.handle('template',async()=>{const f=await saveAs('Mallar-sablonu.xlsx',fs.readFileSync(path.join(__dirname,'app','Mallar-sablonu.xlsx')));if(f)shell.openPath(f);return !!f});
+// Sənəd səhifədə HTML kimi hazırlanır, skriptsiz gizli pəncərədə PDF-ə çevrilir
+ipcMain.handle('pdf',async(e,name,html)=>{const t=path.join(dir(),'cap.html'),w=new BrowserWindow({show:false,webPreferences:{javascript:false,sandbox:true}});
+  try{fs.writeFileSync(t,html);await w.loadFile(t);const b=await w.webContents.printToPDF({preferCSSPageSize:true,printBackground:true});const f=await saveAs(name,b);if(f)shell.openPath(f);return !!f}finally{w.destroy();fs.rmSync(t,{force:true})}});
+// Mərkəzi Bank: həmin gün yoxdursa, əvvəlki iş gününə baxır
+ipcMain.handle('cbar',async(e,date)=>{const now=new Date(),m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(date||'');let d=m?new Date(+m[1],m[2]-1,+m[3]):now;if(d>now)d=now;let err;
+  for(let k=0;k<8;k++){const s=[String(d.getDate()).padStart(2,'0'),String(d.getMonth()+1).padStart(2,'0'),d.getFullYear()].join('.');
+    try{const r=await net.fetch(`https://www.cbar.az/currencies/${s}.xml`,{signal:AbortSignal.timeout(8000)});if(r.ok){const rates=globalThis.MayaTrade.cbar(await r.text());if(rates.USD)return{date:s,rates}}}catch(x){err=x;if(k>1)break}
+    d=new Date(d.getFullYear(),d.getMonth(),d.getDate()-1)}
+  return{error:err?String(err.message):'tapılmadı'}});
+// gündəlik nüsxə
+const conf=()=>{try{return JSON.parse(fs.readFileSync(path.join(dir(),'ayar.json'),'utf8'))}catch(e){return{}}},setConf=o=>fs.writeFileSync(path.join(dir(),'ayar.json'),JSON.stringify({...conf(),...o}));
+let bkErr='';const bk=onlyNew=>{try{NX.run(conf().backupDir,data,today(),onlyNew);bkErr=''}catch(e){bkErr=e.message}return bkInfo()};
+const bkInfo=()=>({dir:conf().backupDir||'',last:conf().backupDir?NX.last(conf().backupDir):'',error:bkErr});
+ipcMain.handle('bkInfo',bkInfo);ipcMain.handle('bkNow',()=>bk(false));ipcMain.handle('bkOff',()=>{setConf({backupDir:''});bkErr='';return bkInfo()});
+ipcMain.handle('bkPick',async()=>{const r=await dialog.showOpenDialog(win,{title:'Ehtiyat nüsxə qovluğunu seçin',properties:['openDirectory','createDirectory']});if(!r.canceled){setConf({backupDir:r.filePaths[0]});bk(false)}return bkInfo()});
+// lisenziya
+let LC;const lic=()=>LC||=require('./lisenziya')({dir:dir(),cfg:require('./lisenziya.json'),machine:machine()});
+function machine(){let id='';try{id=/MachineGuid\s+REG_SZ\s+(\S+)/.exec(require('child_process').execFileSync('reg',['query','HKLM\\SOFTWARE\\Microsoft\\Cryptography','/v','MachineGuid','/reg:64'],{windowsHide:true}).toString())[1]}catch(e){id=require('os').hostname()}
+  return require('crypto').createHash('sha256').update('maya:'+id).digest('hex').slice(0,12).toUpperCase().match(/.{4}/g).join('-')}
+ipcMain.handle('lic',()=>lic().status());ipcMain.handle('licSet',(e,t)=>lic().activate(t));ipcMain.handle('licCreate',()=>lic().create());ipcMain.handle('licMake',(e,o)=>lic().make(o));
+ipcMain.handle('licExport',async()=>{const o=lic().exportOwner();if(!o)return false;const r=await dialog.showSaveDialog(win,{title:'Satıcı açarını saxla (heç kimə verməyin)',defaultPath:path.join(app.getPath('documents'),'Maya-satici-acari-GIZLI.json'),filters:[{name:'Açar',extensions:['json']}]});if(r.canceled)return false;fs.writeFileSync(r.filePath,JSON.stringify(o));return true});
+ipcMain.handle('licImport',async()=>{const r=await dialog.showOpenDialog(win,{title:'Satıcı açarı faylı',filters:[{name:'Açar',extensions:['json']}],properties:['openFile']});if(r.canceled)return{};let o;try{o=JSON.parse(fs.readFileSync(r.filePaths[0],'utf8'))}catch(e){}return lic().importOwner(o||{})});
 const wait=()=>new Promise(r=>setTimeout(r,1100)); // səhifənin son yazdığı da fayla düşsün
 async function backup(){await wait();const d=new Date(),s=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
   const r=await dialog.showSaveDialog(win,{title:'Ehtiyat nüsxə',defaultPath:path.join(app.getPath('documents'),`Maya ehtiyat nüsxə ${s}.json`),filters:[{name:'Ehtiyat nüsxə',extensions:['json']}]});
@@ -58,10 +84,10 @@ function open(){
   win=new BrowserWindow({width:1280,height:860,minWidth:420,minHeight:500,backgroundColor:'#ffffff',webPreferences:{spellcheck:false,preload:path.join(__dirname,'preload.js')}});
   win.webContents.once('did-finish-load',()=>setTimeout(()=>update(false),3000));win.on('page-title-updated',e=>e.preventDefault());win.setTitle('Maya Hesablama');win.maximize();win.loadFile(path.join(__dirname,'app','index.html'));
   win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-  win.on('close',e=>{if(done)return;e.preventDefault();done=true;win.hide();setTimeout(()=>win.destroy(),1300)});
+  win.on('close',e=>{if(done)return;e.preventDefault();done=true;win.hide();setTimeout(()=>{bk(false);win.destroy()},1300)});
 }
 app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
-app.whenReady().then(()=>{load();Menu.setApplicationMenu(Menu.buildFromTemplate([
+app.whenReady().then(()=>{load();bk(true);setInterval(()=>bk(true),36e5);Menu.setApplicationMenu(Menu.buildFromTemplate([
   {label:'Fayl',submenu:[{label:'Ehtiyat nüsxə saxla…',click:backup},{label:'Ehtiyat nüsxədən bərpa et…',click:restore},{label:'Məlumat qovluğunu aç',click:()=>shell.openPath(dir())},{type:'separator'},{label:'Çıxış',role:'quit'}]},
   {label:'Düzəliş',submenu:[{label:'Kəs',role:'cut'},{label:'Kopyala',role:'copy'},{label:'Yapışdır',role:'paste'},{label:'Hamısını seç',role:'selectAll'}]},
   {label:'Görünüş',submenu:[{label:'Böyüt',role:'zoomIn',accelerator:'CmdOrCtrl+='},{label:'Kiçilt',role:'zoomOut'},{label:'Adi ölçü',role:'resetZoom'},{label:'Tam ekran',role:'togglefullscreen'}]},

@@ -1,7 +1,7 @@
 name: Setup
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
   workflow_dispatch:
 permissions:
   contents: write
@@ -42,6 +42,8 @@ jobs:
           if (!(Test-Path "$([Environment]::GetFolderPath('Desktop'))\Maya Hesablama.lnk")) { throw "Nisan yoxdur" }
           Check new
           Check fresh
+          node test/v2.js $exe
+          if ($LASTEXITCODE -ne 0) { throw "2.0 yoxlamasi kecmedi" }
           npx electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=99.0.0" "-c.directories.output=next"
           if ($LASTEXITCODE -ne 0) { throw "Sinaq versiyasi yigilmadi" }
           node test/update.js $exe next 99.0.0

@@ -29,7 +29,7 @@ const fresh=async()=>{let [a,p]=await go();await p.click('#newS');await p.fill('
  const cells=()=>p.$$eval('#impres tbody tr:first-child td',t=>t.map(x=>x.textContent.trim()));assert.deepEqual(await cells(),['A-1','Filtr','','10','—','12,50','0,40','—','—']);
  await p.selectOption('#im-4','kg');assert.equal((await cells())[6],'4,00');await p.selectOption('#im-2','qty');assert.equal(await p.inputValue('#im-3'),''); // eyni sahə iki sütunda ola bilməz
  await p.selectOption('#im-2','price');await p.selectOption('#im-3','qty');await p.selectOption('#im-4','kgT');assert.equal(await p.locator('.items input[aria-label="OEM kod"]').count(),1);
- await p.click('[data-a=doImp]');assert.deepEqual(await p.$$eval('.items tbody tr',t=>t.map(r=>[...r.querySelectorAll('input')].map(i=>i.value).join('|'))),['A-1|Filtr||10||12,5|0.4||','B-2|Disk||4||50|3||']);
+ await p.click('[data-a=doImp]');assert.deepEqual(await p.$$eval('.items tbody tr',t=>t.map(r=>[...r.querySelectorAll('input')].map(i=>i.value).join('|'))),['A-1|Filtr||10||12,5|0.4|||','B-2|Disk||4||50|3|||']);
  // eyni cədvəl Excel faylından
  const X=require('../app/xlsx.full.min.js'),wb=X.utils.book_new();X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['Qiymət (1 ədəd)','Say','Total weight','OEM','Adı'],[7.25,20,50,'C-3','Kəmər']]),'a');const f=path.join(os.tmpdir(),'maya-in.xlsx');fs.writeFileSync(f,X.write(wb,{type:'buffer',bookType:'xlsx'}));
  await p.click('[data-a=paste]');await p.setInputFiles('#file',f);await p.click('[data-a=doImp]');assert.equal(await p.locator('.items tbody tr').count(),3);assert.equal(await p.locator('.items tbody tr:last-child input').nth(6).inputValue(),'2.5');

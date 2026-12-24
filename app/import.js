@@ -3,7 +3,7 @@
   const { num, filled } = root.Maya;
   const FIELDS = [['', 'Köçürmə'], ['code', 'OEM kod'], ['name', 'Malın adı'], ['brand', 'Marka'], ['qty', 'Say'], ['bad', 'Zay və ya əskik'],
     ['price', 'Qiymət, 1 ədəd'], ['priceT', 'Qiymət, sətrin cəmi'], ['kg', 'Çəki (kq), 1 ədəd'], ['kgT', 'Çəki (kq), sətrin cəmi'],
-    ['m3', 'Həcm (m³), 1 ədəd'], ['m3T', 'Həcm (m³), sətrin cəmi'], ['duty', 'Rüsum, %']];
+    ['m3', 'Həcm (m³), 1 ədəd'], ['m3T', 'Həcm (m³), sətrin cəmi'], ['duty', 'Rüsum, %'], ['hs', 'XİF MN kodu']];
   const ORDER = ['code', 'name', 'brand', 'qty', 'price', 'kg', 'm3', 'duty'];
   const norm = v => String(v ?? '').replace(/[İIı]/g, 'i').toLowerCase().replace(/ё/g, 'е')
     .replace(/[əçşöüğ]/g, c => ({ ə: 'e', ç: 'c', ş: 's', ö: 'o', ü: 'u', ğ: 'g' })[c]).replace(/\s+/g, ' ').trim();
@@ -14,7 +14,8 @@
   function guess(h) {
     const t = norm(h), all = TOTAL.test(t) && !/unit|birim|1 ?(ed|pc|шт)|за (ед|шт|1)/.test(t) ? 'T' : '';
     if (!t || t.length > 60) return '';
-    if (/xif|hs.?code|тн ?вэд|gtip|barcod|barkod|штрих|gomruk kod|per (ctn|carton|box)|qutuda/.test(t)) return '';
+    if (/xif|hs.?code|тн ?вэд|gtip|gomruk kod/.test(t)) return 'hs';
+    if (/barcod|barkod|штрих|per (ctn|carton|box)|qutuda/.test(t)) return '';
     if (/hecm|m3|m³|м3|м³|cbm|volum|об[ъь]?ем|hacim/.test(t)) return 'm3' + all;
     if (/ceki|weight|вес|(^|[^a-z])k[gq]s?([^a-z]|$)|(^|[^а-я])кг|agirl|масса/.test(t)) return /qram|gram|(^|[^a-z])(gr?|qr)([^a-z]|$)|грамм/.test(t.replace(/k[gq]/g, '')) && !/k[gq]/.test(t) ? '' : 'kg' + all;
     if (/rusum|duty|пошлин|vergi oran/.test(t)) return 'duty';
@@ -48,7 +49,7 @@
     const at = f => map.indexOf(f), items = [], skipped = []; let noQty = 0;
     rows.slice(head + 1).forEach(r => {
       const g = f => at(f) < 0 ? '' : text(r[at(f)]);
-      const i = { code: g('code'), name: g('name'), brand: g('brand'), qty: g('qty'), bad: g('bad'), price: g('price'), kg: g('kg'), m3: g('m3'), duty: g('duty') };
+      const i = { code: g('code'), name: g('name'), brand: g('brand'), qty: g('qty'), bad: g('bad'), price: g('price'), kg: g('kg'), m3: g('m3'), duty: g('duty'), hs: g('hs') };
       if (!i.code && !i.name) return;
       if ([i.code, i.name].some(v => /^(grand total|sub ?total|total|cemi|umumi cemi|yekun|toplam|итого|всего)\s*:?$/.test(norm(v)))) { skipped.push(i.name || i.code); return; }
       if (/^\d{1,3}([.,]\d{3})+$/.test(i.qty) && typeof r[at('qty')] === 'string') i.qty = i.qty.replace(/[.,]/g, ''); // "1,200" ədəd = 1200
@@ -59,5 +60,5 @@
     });
     return { items, skipped, noQty };
   }
-  root.MayaImport = { FIELDS, guess, findHead, mapFor, build };
+  root.MayaImport = { norm, FIELDS, guess, findHead, mapFor, build };
 })(typeof window === 'undefined' ? globalThis : window);
