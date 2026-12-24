@@ -2,7 +2,7 @@ const {app,BrowserWindow,Menu,dialog,ipcMain,shell}=require('electron'),fs=requi
 if(process.env.MAYA_DATA)app.setPath('userData',process.env.MAYA_DATA);
 if(!app.requestSingleInstanceLock())app.quit();
 const dir=()=>app.getPath('userData'),file=()=>path.join(dir(),'maya-data.json');
-let win,data={};
+let win,data={},done=false;
 const valid=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>/^(shipments|config)\//.test(k)&&o[k]&&typeof o[k]==='object');
 function load(){
   if(!fs.existsSync(file()))return;
@@ -33,15 +33,37 @@ async function restore(){
   if(!valid(o))return dialog.showErrorBox('Bərpa olunmadı','Bu fayl proqramın ehtiyat nüsxəsi deyil.');
   const a=await dialog.showMessageBox(win,{type:'warning',message:'Hazırkı bütün partiyalar nüsxədəkilərlə əvəz olunsun?',buttons:['Əvəz et','Ləğv et'],defaultId:1,cancelId:1});
   if(a.response)return;await wait();try{write(o);win.reload()}catch(x){dialog.showErrorBox('Bərpa olunmadı',x.message)}}
+// ---------- yeniləmə ----------
+let up=null,busy=false;
+function updater(){
+  if(up)return up;up=require('electron-updater').autoUpdater;up.autoDownload=false;up.autoInstallOnAppQuit=false;up.logger=null;
+  const t=process.env.MAYA_FEED;if(t&&/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(t))up.setFeedURL({provider:'generic',url:t}); // yalnız sınaq üçün
+  up.on('error',()=>{});up.on('download-progress',p=>{if(win&&!win.isDestroyed()){win.setProgressBar(p.percent/100);win.setTitle(`Yeniləmə endirilir: ${Math.round(p.percent)}%`)}});
+  return up}
+const idle=()=>{if(win&&!win.isDestroyed()){win.setProgressBar(-1);win.setTitle('Maya Hesablama')}};
+async function update(manual){
+  if(busy)return;if(!app.isPackaged){if(manual)dialog.showMessageBox(win,{message:'Yeniləmə yalnız quraşdırılmış proqramda işləyir.'});return}
+  busy=true;let stage='check';
+  try{const u=updater(),r=await u.checkForUpdates(),v=r?.updateInfo?.version;
+    if(!r?.isUpdateAvailable){if(manual)await dialog.showMessageBox(win,{message:`Sizdə ən son versiyadır: ${app.getVersion()}`});return}
+    const a=await dialog.showMessageBox(win,{type:'info',title:'Yeniləmə',message:`Yeni versiya var: ${v}`,detail:`Sizdəki versiya: ${app.getVersion()}\n\nProqram yeniləməni özü endirib quraşdıracaq və yenidən açılacaq. Partiyalarınız qalır.`,buttons:['İndi yenilə','Sonra'],defaultId:0,cancelId:1,noLink:true});
+    if(a.response)return;
+    stage='download';await u.downloadUpdate();
+    stage='install';await wait(); // son yazılan fayla düşsün
+    if(Object.keys(data).length)fs.writeFileSync(path.join(dir(),'maya-data-yenilemeden-evvel.json'),JSON.stringify(data));
+    done=true;u.quitAndInstall(true,true);
+  }catch(e){done=false;if(manual||stage!=='check')dialog.showMessageBox(win,{type:'warning',message:stage==='check'?'Yeniləmə yoxlanmadı':'Yeniləmə alınmadı',detail:'İnterneti yoxlayıb "Kömək → Yeniləməni yoxla" ilə yenidən cəhd edin. Proqram və partiyalarınız olduğu kimi qalır.'})}
+  finally{busy=false;idle()}}
 function open(){
   win=new BrowserWindow({width:1280,height:860,minWidth:420,minHeight:500,backgroundColor:'#ffffff',webPreferences:{spellcheck:false,preload:path.join(__dirname,'preload.js')}});
-  win.maximize();win.loadFile(path.join(__dirname,'app','index.html'));
+  win.webContents.once('did-finish-load',()=>setTimeout(()=>update(false),3000));win.on('page-title-updated',e=>e.preventDefault());win.setTitle('Maya Hesablama');win.maximize();win.loadFile(path.join(__dirname,'app','index.html'));
   win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-  let done=false;win.on('close',e=>{if(done)return;e.preventDefault();done=true;win.hide();setTimeout(()=>win.destroy(),1300)});
+  win.on('close',e=>{if(done)return;e.preventDefault();done=true;win.hide();setTimeout(()=>win.destroy(),1300)});
 }
 app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
 app.whenReady().then(()=>{load();Menu.setApplicationMenu(Menu.buildFromTemplate([
   {label:'Fayl',submenu:[{label:'Ehtiyat nüsxə saxla…',click:backup},{label:'Ehtiyat nüsxədən bərpa et…',click:restore},{label:'Məlumat qovluğunu aç',click:()=>shell.openPath(dir())},{type:'separator'},{label:'Çıxış',role:'quit'}]},
   {label:'Düzəliş',submenu:[{label:'Kəs',role:'cut'},{label:'Kopyala',role:'copy'},{label:'Yapışdır',role:'paste'},{label:'Hamısını seç',role:'selectAll'}]},
-  {label:'Görünüş',submenu:[{label:'Böyüt',role:'zoomIn',accelerator:'CmdOrCtrl+='},{label:'Kiçilt',role:'zoomOut'},{label:'Adi ölçü',role:'resetZoom'},{label:'Tam ekran',role:'togglefullscreen'}]}]));open()});
+  {label:'Görünüş',submenu:[{label:'Böyüt',role:'zoomIn',accelerator:'CmdOrCtrl+='},{label:'Kiçilt',role:'zoomOut'},{label:'Adi ölçü',role:'resetZoom'},{label:'Tam ekran',role:'togglefullscreen'}]},
+  {label:'Kömək',submenu:[{label:'Yeniləməni yoxla',click:()=>update(true)},{label:'Versiya '+app.getVersion(),enabled:false}]}]));open()});
 app.on('window-all-closed',()=>app.quit());

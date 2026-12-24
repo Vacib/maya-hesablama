@@ -1,14 +1,14 @@
 name: Setup
 on:
   push:
-    branches: [main]
+    branches: [main, avtomatik-yenileme]
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,6 +42,10 @@ jobs:
           if (!(Test-Path "$([Environment]::GetFolderPath('Desktop'))\Maya Hesablama.lnk")) { throw "Nisan yoxdur" }
           Check new
           Check fresh
+          npx electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=99.0.0" "-c.directories.output=next"
+          if ($LASTEXITCODE -ne 0) { throw "Sinaq versiyasi yigilmadi" }
+          node test/update.js $exe next 99.0.0
+          if ($LASTEXITCODE -ne 0) { throw "Yenileme kecmedi" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -49,10 +53,11 @@ jobs:
           path: screen*.png
           if-no-files-found: ignore
       - name: Buraxılış
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="v$(node -p "require('./package.json').version")"
           if gh release view "$v" >/dev/null 2>&1; then echo "$v artıq var"; exit 0; fi
-          gh release create "$v" dist/Maya-Hesablama-Setup.exe --target "$GITHUB_SHA" --title "Maya Hesablama $v" --notes-file RELEASE.md
+          gh release create "$v" dist/Maya-Hesablama-Setup.exe dist/Maya-Hesablama-Setup.exe.blockmap dist/latest.yml --target "$GITHUB_SHA" --title "Maya Hesablama $v" --notes-file RELEASE.md

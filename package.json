@@ -1,14 +1,14 @@
 {
  "name": "maya-hesablama",
  "productName": "Maya Hesablama",
- "version": "1.1.0",
+ "version": "1.2.0",
  "description": "Xaricden gelen ehtiyat hisselerinin maya deyeri",
  "author": "Maya Hesablama",
  "main": "main.js",
  "private": true,
  "scripts": {
   "start": "electron .",
-  "setup": "electron-builder --win nsis --x64"
+  "setup": "electron-builder --win nsis --x64 --publish never"
  },
  "build": {
   "appId": "az.maya.hesablama",
@@ -46,11 +46,21 @@
     "en_US"
    ]
   },
-  "publish": null
+  "publish": [
+   {
+    "provider": "github",
+    "owner": "Vacib",
+    "repo": "maya-hesablama-updates",
+    "releaseType": "release"
+   }
+  ]
  },
  "devDependencies": {
   "electron": "^45.8.2",
   "electron-builder": "^26.18.0",
   "playwright-core": "^1.66.1"
+ },
+ "dependencies": {
+  "electron-updater": "^6.8.11"
  }
 }
