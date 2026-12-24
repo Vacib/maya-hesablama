@@ -6,10 +6,12 @@ let win,data={};
 const valid=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>/^(shipments|config)\//.test(k)&&o[k]&&typeof o[k]==='object');
 function load(){
   if(!fs.existsSync(file()))return;
-  for(const p of [file(),file()+'.bak'])try{const o=JSON.parse(fs.readFileSync(p,'utf8'));if(valid(o)){data=o;return}}catch(e){}
+  for(const p of [file(),file()+'.bak'])try{const o=JSON.parse(fs.readFileSync(p,'utf8'));if(valid(o)){data=o;keepOld();return}}catch(e){}
   const keep=file()+'.xarab-'+Date.now();try{fs.copyFileSync(file(),keep)}catch(e){}
   dialog.showErrorBox('Məlumat faylı oxunmadı','Fayl zədələnib, surəti burada saxlanıldı:\n'+keep+'\n\n"Fayl" menyusundan ehtiyat nüsxəni bərpa edə bilərsiniz.');
 }
+// 1.0.0-da yazılan məlumatın dəyişdirilməmiş surəti bir dəfə saxlanılır
+function keepOld(){const c=path.join(dir(),'maya-data-1.0.0.json');try{if(!fs.existsSync(c)&&Object.keys(data).some(k=>k.startsWith('shipments/')&&!data[k].tax))fs.writeFileSync(c,JSON.stringify(data))}catch(e){}}
 function write(next){ // əvvəl müvəqqəti fayla yazılır ki, işıq sönəndə məlumat itməsin
   const t=file()+'.tmp',h=fs.openSync(t,'w');try{fs.writeSync(h,JSON.stringify(next));fs.fsyncSync(h)}finally{fs.closeSync(h)}
   if(fs.existsSync(file()))fs.copyFileSync(file(),file()+'.bak');

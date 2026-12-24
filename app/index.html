@@ -50,6 +50,7 @@ td{padding:4px 6px;border-top:1px solid var(--line)}tfoot td{font-weight:700;bor
 .ex .ln{font-size:14px;color:var(--mute);text-align:left}
 .eh{color:var(--mute);font-size:14px}.eh span:nth-child(5){text-align:right}
 .box{background:var(--soft);border-radius:8px;padding:18px}
+#impbox{scroll-margin-top:64px}
 .br{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,2fr) 100px;gap:12px;align-items:center;padding:5px 0;font-size:15px}.br i{display:block;height:14px;background:var(--red);border-radius:2px}.br span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;z-index:9;max-width:calc(100vw - 32px)}
 [hidden]{display:none!important}
@@ -63,9 +64,9 @@ td{padding:4px 6px;border-top:1px solid var(--line)}tfoot td{font-weight:700;bor
 <nav><div class="w" role="tablist" id="tabs"></div></nav>
 <main class="w"><div id="warn"></div><div id="view"></div></main></div>
 <div id="toast" role="status" hidden></div>
-<script src="desktop.js"></script><script src="calc.js"></script>
+<script src="desktop.js"></script><script src="calc.js"></script><script src="import.js"></script>
 <script>{
-const {calc,num,filled}=Maya,$=i=>document.getElementById(i);
+const {calc,num,filled}=Maya,IM=MayaImport,$=i=>document.getElementById(i);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const f=(n,d=2)=>{const [a,b]=Math.abs(n).toFixed(d).split('.');return (n<0&&+n.toFixed(d)?'−':'')+a.replace(/\B(?=(\d{3})+$)/g,'\u00a0')+(b?','+b:'')};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -88,7 +89,8 @@ const stdExps=()=>[...STD.map(([name,c,basis,cu,cur])=>mkExp({name,cat:CATS[c],b
 const mkItem=o=>({id:uid(),code:'',name:'',brand:'',qty:'',bad:'',price:'',kg:'',m3:'',duty:'',m:'',sale:'',...o});
 const DEF={vat:'18',sheet:'30',tpl:[],bands:[['1000','15'],['10000','60'],['50000','120'],['100000','200'],['500000','300'],['1000000','600'],['','1000']].map(([to,fee])=>({to,fee}))};
 let set=structuredClone(DEF);
-const mk=o=>({id:uid(),name:'',sup:'',country:'',date:today(),status:STAT[0],cur:'USD',rates:{USD:'1.7'},discount:'',duty:'15',sheets:'1',autoFee:true,noVat:false,vatPayer:false,cvOver:'',dutyOver:'',vatOver:'',feeOver:'',mWhole:'15',mRetail:'30',round:'0.1',note:'',items:[mkItem()],exps:stdExps(),...o});
+const taxNow=()=>structuredClone({vat:set.vat,sheet:set.sheet,bands:set.bands});
+const mk=o=>({id:uid(),tax:taxNow(),name:'',sup:'',country:'',date:today(),status:STAT[0],cur:'USD',rates:{USD:'1.7'},discount:'',duty:'15',sheets:'1',autoFee:true,noVat:false,vatPayer:false,cvOver:'',dutyOver:'',vatOver:'',feeOver:'',mWhole:'15',mRetail:'30',round:'0.1',note:'',items:[mkItem()],exps:stdExps(),...o});
 function sample(){
   const s=mk({id:'sample',name:'Nümunə partiya',sup:'Quançjou təchizatçısı',country:'Çin',sample:true,items:[
   ['04465-33471','Ön əyləc kolodkası','Toyota',120,2,14.5,1.9,.0032],['48510-06780','Ön amortizator, sağ','Toyota',40,0,38,4.6,.014],['90915-YZZD4','Yağ filtri','Toyota',300,0,2.6,.32,.0011],['31250-0K281','Mufta diski','Toyota',25,1,46,3.8,.0095],['28113-2S000','Hava filtri','Hyundai',200,0,3.4,.28,.0042],['92101-D3000','Ön fara, sol','Hyundai',12,0,96,3.9,.062]]
@@ -110,7 +112,13 @@ async function save(){
   try{if(db)await db.doc('shipments/'+d.id).set(d);else if(local)localStorage.setItem('maya',JSON.stringify({list,set}));else throw 0;if(!dirty)say(db?'Yadda saxlanıldı':'Yalnız bu brauzerdə yadda saxlanıldı')}
   catch(e){dirty=true;say('Yadda saxlanmadı. İnterneti yoxlayın, 5 saniyədən sonra yenidən cəhd ediləcək.');timer=setTimeout(save,5000)}busy=false}
 async function flush(){clearTimeout(timer);while(busy)await new Promise(r=>setTimeout(r,60));if(dirty&&!S.sample)await save()}
-async function saveSet(){try{if(db)await db.doc('config/main').set(plain(set));else localStorage.setItem('maya',JSON.stringify({list,set}));say('Yadda saxlanıldı')}catch(e){toast('Ayarlar yadda saxlanmadı. Yenidən cəhd edin.')}}
+// Köhnə versiyada yazılan partiyaların öz dərəcələri yoxdur: indiyədək hesablandığı dərəcələr onlara yazılır.
+// tax0 yüklənən andakı dərəcələrdir; hamısı yazılmamış yeni ayar saxlanmır (saveSet əvvəl settle-i gözləyir).
+let cfgOk=false,tax0=null;const legacy=new Set(),settled=new Set();
+function freeze(l){if(!cfgOk)return;tax0||=taxNow();l.filter(s=>!s.tax).forEach(s=>{s.tax=structuredClone(tax0);if(!settled.has(s.id))legacy.add(s.id)})}
+async function settle(){while(busy)await new Promise(r=>setTimeout(r,60));if(!legacy.size)return;busy=true;
+  try{if(db)for(const id of [...legacy]){const s=list.find(x=>x.id===id);if(s)await db.doc('shipments/'+id).set(plain(s));settled.add(id);legacy.delete(id)}else{localStorage.setItem('maya',JSON.stringify({list,set}));legacy.clear()}}finally{busy=false}}
+async function saveSet(){if(!cfgOk)return toast('Ayarlar yüklənməyib, ona görə dəyişiklik saxlanmadı. Proqramı yenidən açın.');try{await settle();if(db)await db.doc('config/main').set(plain(set));else localStorage.setItem('maya',JSON.stringify({list,set}));say('Yadda saxlanıldı')}catch(e){toast('Ayarlar yadda saxlanmadı. Yenidən cəhd edin.')}}
 const keep=()=>window.claude?.hot?.snapshot?.(()=>({S,tab,set,dirty}));
 async function pickS(s){await flush();S=plain(s);undo=[];$('undo').disabled=true;open={};draw()}
 
@@ -139,7 +147,7 @@ function outs(){ // yalnız hesablanan yerləri yeniləyir, yazılan xanaya toxu
 const by=i=>R.L.find(l=>l.id===i)||{},ex=i=>R.E.find(x=>x.e.id===i)||{gross:0};
 const O={unit:i=>f(by(i).unit||0),line:i=>f(by(i).goods||0),ex:i=>f(ex(i).gross)+' ₼',cat:c=>f(R.E.filter(x=>x.e.cat===CATL()[c]).reduce((a,x)=>a+x.gross,0))+' ₼',
  T:k=>f(R.T[k]),qty:()=>f(R.T.qty,0),kg:()=>f(R.T.kg,1),m3:()=>f(R.T.m3,3),desc:i=>desc(S.exps.find(e=>e.id===i)),
- whole:i=>f(by(i).whole||0),retail:i=>f(by(i).retail||0),profit:i=>f(by(i).profit||0),margin:i=>f(by(i).margin||0,1)+'%',
+ whole:i=>f(by(i).whole||0),retail:i=>f(by(i).retail||0),profit:i=>by(i).good>0?f(by(i).profit):by(i).cost?'−'+f(by(i).cost)+' (itki)':'—',margin:i=>by(i).good>0?f(by(i).margin||0,1)+'%':'—',
  vr:()=>{const d=R.T.fact-R.T.plan;return Math.abs(d)<.005?'Plan ilə eynidir':d>0?f(d)+' ₼ artıq':f(-d)+' ₼ az'}};
 const CATL=()=>[...new Set([...CATS,...S.exps.map(e=>e.cat)])];
 const desc=e=>e?[e.mode!=='fix'?MODE[e.mode]:'',e.target?'Yalnız: '+(S.items.find(i=>i.id===e.target)?.name||'silinmiş mal'):BASIS[e.basis]+' bölünür',e.customs?'gömrük dəyərinə daxildir':'',num(e.vat)?'ƏDV '+e.vat+'%':'',e.inCost?'':'MAYAYA DAXİL DEYİL'].filter(Boolean).join(', '):'';
@@ -149,7 +157,7 @@ mal:()=>`<section><h2>Partiya</h2><div class="g">
 ${lab('Partiyanın adı',inp('s.name',S.name,'placeholder="Məsələn: Çin, konteyner 3"'))}${lab('Təchizatçı',inp('s.sup',S.sup))}${lab('Ölkə',inp('s.country',S.country))}${lab('Tarix',inp('s.date',S.date,'type="date"'))}${lab('Vəziyyəti',sel('s.status',S.status,STAT))}${lab('Malın alış valyutası',sel('s.cur',S.cur,curs()))}${lab('Təchizatçı endirimi, %',inp('s.discount',S.discount,nm))}
 ${used().map(c=>lab(`1 ${esc(c)} neçə manatdır`,inp('rate.'+c,S.rates[c],nm+' placeholder="Məzənnə"'))).join('')}${lab('Başqa valyuta əlavə et',`<select id="addcur"><option value="">Seçin</option>${CUR.filter(c=>c!=='AZN'&&!used().includes(c)).map(c=>`<option>${c}</option>`).join('')}</select>`)}</div></section>
 <section><div class="row sp"><h2>Mallar</h2><div class="row"><button data-a="paste">Excel-dən köçür</button><button data-a="addi" class="go">Mal əlavə et</button></div></div>
-${open.paste?`<div class="box"><h3>Excel-dən köçürmək</h3><p class="sm">Fayl seçin və ya cədvəli kopyalayıb aşağıya yapışdırın. Birinci sətirdə başlıqlar varsa, sütunlar adına görə tanınır. Başlıq yoxdursa sıra belə olmalıdır: OEM kod, ad, marka, say, qiymət, çəki, həcm, rüsum %.</p><div class="g" style="align-items:start">${lab('Excel və ya CSV faylı','<input type="file" id="file" accept=".xlsx,.xls,.csv">')}</div><p></p><textarea id="ptext" rows="5" aria-label="Kopyalanmış cədvəl"></textarea><div class="row" style="margin-top:10px"><button class="go" data-a="doPaste">Malları əlavə et</button><button data-a="paste">Bağla</button></div></div>`:''}
+${open.imp?impV():open.paste?`<div class="box"><h3>Excel-dən köçürmək</h3><p class="sm">Fayl seçin və ya cədvəli kopyalayıb aşağıya yapışdırın. Növbəti addımda hansı sütunun nə olduğunu görüb düzəldə bilərsiniz.</p><div class="g" style="align-items:start">${lab('Excel və ya CSV faylı','<input type="file" id="file" accept=".xlsx,.xls,.csv">')}</div><p></p><textarea id="ptext" rows="5" aria-label="Kopyalanmış cədvəl"></textarea><div class="row" style="margin-top:10px"><button class="go" data-a="doPaste">Davam et</button><button data-a="paste">Bağla</button></div></div>`:''}
 <div class="scroll"><table class="items"><thead><tr><th style="width:140px">OEM kod<th style="width:210px">Malın adı<th style="width:105px">Marka<th class="r">Say<th class="r">Zay və ya əskik<th class="r">Qiymət, ${esc(S.cur)}<th class="r">Çəki, kq/ədəd<th class="r">Həcm, m³/ədəd<th class="r">Rüsum, %<th class="r">Alış, ₼<th class="r">1 ədədin mayası, ₼<th></tr></thead><tbody>
 ${S.items.map(i=>`<tr>${['code','name','brand'].map(k=>`<td>${inp(`i.${i.id}.${k}`,i[k],`aria-label="${{code:'OEM kod',name:'Malın adı',brand:'Marka'}[k]}"`)}`).join('')}${[['qty','Say'],['bad','Zay'],['price','Qiymət'],['kg','Çəki'],['m3','Həcm'],['duty','Rüsum']].map(([k,t])=>`<td>${inp(`i.${i.id}.${k}`,i[k],nm+` aria-label="${t}"`+(k==='duty'?` placeholder="${esc(S.duty)}"`:''))}`).join('')}<td class="r" data-o="line:${i.id}"><td class="r"><b data-o="unit:${i.id}"></b><td><button class="x" data-a="deli" data-i="${i.id}" aria-label="Malı sil">×</button></tr>`).join('')}
 </tbody><tfoot><tr><td colspan="3">Cəmi<td class="r" data-o="qty"><td><td><td class="r" data-o="kg"><td class="r" data-o="m3"><td><td class="r" data-o="T:goods"><td><td></tr></tfoot></table></div>
@@ -169,7 +177,8 @@ ${open[e.id]?`<div class="d"><div class="g">${lab('Hesablama',sel(`e.${e.id}.mod
 
 gomruk:()=>`<section><h2>Gömrük hesabı</h2><p>Gömrük dəyəri malın qiyməti ilə sərhədə qədər olan xərclərin cəmidir. Rüsum bu dəyərdən, ƏDV isə dəyər və rüsumun cəmindən hesablanır.</p>
 <div class="g">${lab('Adi rüsum dərəcəsi, %',inp('s.duty',S.duty,nm))}${lab('Bəyannamə vərəqlərinin sayı',inp('s.sheets',S.sheets,nm))}</div>
-${ck('s.vatPayer',S.vatPayer,'Biz ƏDV ödəyicisiyik: ödədiyimiz ƏDV əvəzləşir, mayaya düşmür')}${ck('s.noVat',S.noVat,'Bu partiya idxal ƏDV-sindən azaddır')}${ck('s.autoFee',S.autoFee,'Gömrük yığımını cədvəl üzrə avtomatik hesabla')}</section>
+${ck('s.vatPayer',S.vatPayer,'Biz ƏDV ödəyicisiyik: ödədiyimiz ƏDV əvəzləşir, mayaya düşmür')}${ck('s.noVat',S.noVat,'Bu partiya idxal ƏDV-sindən azaddır')}${ck('s.autoFee',S.autoFee,'Gömrük yığımını cədvəl üzrə avtomatik hesabla')}
+<p class="sm mute" id="taxinfo">Bu partiyanın dərəcələri: ƏDV ${esc((S.tax||set).vat)}%, bəyannamə vərəqi ${esc((S.tax||set).sheet)} ₼, yığım ${(S.tax||set).bands.map(b=>esc(b.fee)).join(' / ')} ₼. Ayarlardakı dəyişiklik onlara toxunmur.</p>${S.tax&&!sameTax()?'<button data-a="tax">Ayarlardakı yeni dərəcələri bu partiyaya tətbiq et</button>':''}</section>
 <section><h3>Hesablanan və faktiki ödənilən</h3><p class="sm mute">Bəyannamə bağlananda ödədiyiniz dəqiq məbləği yazın. O, hesablananı əvəz edir və mallara mütənasib bölünür.</p>
 <div class="scroll"><table><thead><tr><th>Ödəniş<th class="r">Hesaba gedən, ₼<th style="width:38%">Bəyannamə üzrə, ₼</tr></thead><tbody>${[['Gömrük dəyəri','cv','cvOver'],['Rüsum','duty','dutyOver'],['İdxal ƏDV-si','vat','vatOver'],['Gömrük yığımı','fee','feeOver']].map(([t,k,o])=>`<tr><td>${t}<td class="r" data-o="T:${k}"><td>${inp('s.'+o,S[o],nm+` aria-label="${t}, faktiki" placeholder="Boşdursa avtomatik"`)}</tr>`).join('')}</tbody></table></div></section>
 <section class="box"><h3>Dərəcələri yoxlayın</h3><p class="sm" style="margin:8px 0 0">15% rüsum başlanğıc dəyərdir və hər mal üçün rəsmi təsdiqi tapılmayıb. Dərəcə malın XİF MN kodundan asılıdır, onu brokerdən və ya gömrükdən öyrənib mallar cədvəlinin "Rüsum" sütununda yazın. Yük avtomobili və avtobus hissələri üçün 2026-cı ildən güzəştlər haqqında xəbərlər var.</p></section>`,
@@ -180,16 +189,17 @@ ${S.vatPayer?'<p class="sm mute">Satış qiymətlərinə ƏDV daxildir.</p>':''}
 <div class="scroll"><table class="res"><thead><tr><th>Mal<th class="r">Sağlam say<th class="r">Alış, ₼<th class="r">Maya, ₼<th class="r">Artım<th class="r">Topdan, ₼<th class="r" style="width:92px">Fərdi əlavə, %<th class="r">Pərakəndə, ₼<th class="r" style="width:104px">Öz satış qiymətiniz<th class="r">1 ədəddən mənfəət<th class="r">Marja</tr></thead><tbody>
 ${S.items.map(i=>{const l=by(i.id);return `<tr><td><button class="ln" style="text-align:left" data-a="det" data-i="${i.id}" aria-expanded="${!!open[i.id]}">${esc(i.name||'Adsız mal')}</button><div class="sm mute">${esc([i.code,i.brand].filter(Boolean).join(', '))}</div><td class="r">${f(l.good,0)}<td class="r">${f(l.buy)}<td class="r"><b>${f(l.unit)}</b><td class="r">${l.k?'×'+f(l.k,2):'—'}<td class="r" data-o="whole:${i.id}"><td>${inp(`i.${i.id}.m`,i.m,nm+` aria-label="Fərdi əlavə" placeholder="${esc(S.mRetail)}"`)}<td class="r" data-o="retail:${i.id}"><td>${inp(`i.${i.id}.sale`,i.sale,nm+' aria-label="Öz satış qiymətiniz"')}<td class="r" data-o="profit:${i.id}"><td class="r" data-o="margin:${i.id}"></tr>${open[i.id]?`<tr class="det"><td colspan="11">${brk(l)}</td></tr>`:''}`}).join('')}
 </tbody><tfoot><tr><td>Cəmi<td class="r">${f(R.T.good,0)}<td class="r">${f(R.T.goods)}<td class="r">${f(R.T.cost)}<td class="r">${R.T.k?'×'+f(R.T.k,2):''}<td><td><td><td class="r" data-o="T:revenue"><td class="r" data-o="T:profit"><td></tr></tfoot></table></div>
-<p class="sm mute" style="margin-top:10px">Mayanın nədən yığıldığını görmək üçün malın adına basın. Cəm sətrində məbləğlər bütün partiya üçündür.${R.T.recover?` Əvəzləşən ƏDV: ${f(R.T.recover)} ₼.`:''}${R.T.out?` Mayaya daxil edilməyən xərclər: ${f(R.T.out)} ₼.`:''}</p></section>`,
+<p class="sm mute" style="margin-top:10px">Mayanın nədən yığıldığını görmək üçün malın adına basın. Cəm sətrində məbləğlər bütün partiya üçündür.${R.T.loss?` Tam zay malın itkisi: ${f(R.T.loss)} ₼, ümumi mənfəətdən çıxılıb.`:''}${R.T.recover?` Əvəzləşən ƏDV: ${f(R.T.recover)} ₼.`:''}${R.T.out?` Mayaya daxil edilməyən xərclər: ${f(R.T.out)} ₼.`:''}</p></section>`,
 
 kat:()=>`<section><h2>Kataloq</h2><p>Bütün partiyalardan toplanan mallar. Orta maya sağlam saya görə hesablanır.</p>${lab('OEM kod, ad və ya marka üzrə axtar',`<input id="q" type="search" value="${esc(q)}">`)}<div id="katl" style="margin-top:16px">${katT()}</div></section>`,
 
-ayar:()=>`<section><h2>Ayarlar</h2><p>Bu dərəcələr bütün partiyalara tətbiq olunur.</p><div class="g">${lab('ƏDV dərəcəsi, %',inp('c.vat',set.vat,nm))}${lab('Elektron bəyannamənin bir vərəqi, ₼',inp('c.sheet',set.sheet,nm))}</div></section>
+ayar:()=>`<section><h2>Ayarlar</h2><p>Dəyişiklik yalnız bundan sonra yaradılan partiyalara aiddir. Əvvəlki partiyalar öz dərəcələri ilə qalır.</p><div class="g">${lab('ƏDV dərəcəsi, %',inp('c.vat',set.vat,nm))}${lab('Elektron bəyannamənin bir vərəqi, ₼',inp('c.sheet',set.sheet,nm))}</div></section>
 <section><h3>Gömrük yığımı cədvəli</h3><p class="sm mute">Mənbələrdə 2018-ci il artımından sonrakı məbləğlər belə göstərilir. Yeni qərar çıxsa, burada dəyişin.</p><div class="scroll"><table><thead><tr><th>Gömrük dəyəri, ₼-dək<th>Yığım, ₼</tr></thead><tbody>${set.bands.map((b,k)=>`<tr><td>${filled(b.to)||k<set.bands.length-1?inp(`b.${k}.to`,b.to,nm+' aria-label="Hədd"'):'Daha yuxarı'}<td>${inp(`b.${k}.fee`,b.fee,nm+' aria-label="Yığım"')}</tr>`).join('')}</tbody></table></div></section>
 <section><h3>Daimi xərc maddələrimiz</h3><p class="sm mute">Hər yeni partiyaya avtomatik əlavə olunur.</p>${set.tpl.length?set.tpl.map((t,k)=>`<div class="row sp ex"><span>${esc(t.name)} <span class="mute sm">${esc(t.cat)}, ${esc(BASIS[t.basis])}</span></span><button class="x" data-a="delt" data-i="${k}" aria-label="Maddəni sil">×</button></div>`).join(''):'<p>Hələ yoxdur. "Xərclər" bölməsində öz xərcinizi əlavə edəndə burada görünəcək.</p>'}</section>`};
+const sameTax=()=>JSON.stringify([S.tax.vat,S.tax.sheet,S.tax.bands.map(b=>[b.to,b.fee])])===JSON.stringify([set.vat,set.sheet,set.bands.map(b=>[b.to,b.fee])]);
 const nsel=(id,o)=>`<select id="${id}">${Object.entries(o).map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select>`;
-function brk(l){const g=l.good||1,p=[['Alış qiyməti',l.goods],...S.exps.filter(e=>l.exp[e.id]).map(e=>[e.name||'Adsız xərc',l.exp[e.id]]),['Gömrük rüsumu, '+f(l.dutyRate*100,1)+'%',l.duty],...(S.vatPayer?[]:[['İdxal ƏDV-si',l.vat]]),['Gömrük yığımı',l.fee]].filter(x=>x[1]),m=Math.max(...p.map(x=>x[1]),1e-9);
- return `<b>1 ədədin mayası ${f(l.unit)} ₼ belə yığılıb</b><div style="max-width:760px;margin-top:8px">${p.map(([t,v])=>`<div class="br"><span>${esc(t)}</span><span class="tr"><i style="width:${v/m*100}%"></i></span><span>${f(v/g)} ₼</span></div>`).join('')}</div>`}
+function brk(l){const g=l.good||1,none=!(l.good>0),p=[['Alış qiyməti',l.goods],...S.exps.filter(e=>l.exp[e.id]).map(e=>[e.name||'Adsız xərc',l.exp[e.id]]),['Gömrük rüsumu, '+f(l.dutyRate*100,1)+'%',l.duty],...(S.vatPayer?[]:[['İdxal ƏDV-si',l.vat]]),['Gömrük yığımı',l.fee]].filter(x=>x[1]),m=Math.max(...p.map(x=>x[1]),1e-9);
+ return `<b>${none?`Satıla bilən mal yoxdur. ${f(l.cost)} ₼ itki belə yığılıb`:`1 ədədin mayası ${f(l.unit)} ₼ belə yığılıb`}</b><div style="max-width:760px;margin-top:8px">${p.map(([t,v])=>`<div class="br"><span>${esc(t)}</span><span class="tr"><i style="width:${v/m*100}%"></i></span><span>${f(v/g)} ₼</span></div>`).join('')}</div>`}
 const nk=c=>String(c||'').toUpperCase().replace(/[\s\-_.\/]/g,'');
 function catalog(){const m=new Map();[...list].sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(s=>{const r=calc(s,set);s.items.forEach((i,k)=>{const key=nk(i.code)||(i.name+i.brand).trim().toUpperCase(),l=r.L[k];if(!key||!l.good)return;const o=m.get(key)||{q:0,c:0,h:[]};o.i=i;o.q+=l.good;o.c+=l.cost;o.h.push([s,l]);m.set(key,o)})});return m}
 function katT(){const t=q.trim().toLocaleLowerCase('az'),a=[...catalog().values()].filter(o=>!t||[o.i.code,nk(o.i.code),o.i.name,o.i.brand].join(' ').toLocaleLowerCase('az').includes(t));
@@ -197,27 +207,35 @@ function katT(){const t=q.trim().toLocaleLowerCase('az'),a=[...catalog().values(
  return `<div class="scroll"><table style="min-width:680px"><thead><tr><th>Mal<th class="r">Gətirilib<th class="r">Orta maya, ₼<th class="r">Son maya, ₼<th class="r">Əvvəlkinə nisbətən<th>Son partiya</tr></thead><tbody>${a.slice(0,300).map(o=>{const n=o.h.length,l=o.h[n-1],p=o.h[n-2],d=p?(l[1].unit/p[1].unit-1)*100:0;return `<tr><td style="padding-block:10px">${esc(o.i.name)}<div class="sm mute">${esc([o.i.code,o.i.brand].filter(Boolean).join(', '))}</div><td class="r">${f(o.q,0)}<td class="r"><b>${f(o.c/o.q)}</b><td class="r">${f(l[1].unit)}<td class="r">${p&&isFinite(d)?(d>0?'+':'')+f(d,1)+'%':'—'}<td>${esc(l[0].name||'Adsız partiya')}</tr>`}).join('')}</tbody></table></div>${a.length>300?`<p>İlk 300 mal göstərilir, axtarışı dəqiqləşdirin.</p>`:''}`}
 
 // ---------- idxal, ixrac ----------
-const COLS=[['code',/oem|kod|code|part|код|артикул|parça|sku/i],['qty',/say|miqdar|qty|quant|кол|adet|ədəd|pcs/i],['price',/qiym|price|цена|fiyat|unit/i],['kg',/çəki|ceki|weight|вес|kg|ağırl/i],['m3',/həcm|hecm|m3|m³|cbm|vol|объ/i],['duty',/rüsum|rusum|duty|пошл/i],['brand',/marka|brand|бренд|марка/i],['name',/ad|name|desc|наим|назв|mal|ürün/i]];
-function addRows(rows){rows=rows.filter(r=>r.some(c=>filled(c)));if(!rows.length)return toast('Cədvəldə sətir tapılmadı.');
- const map={},h=rows[0].map(String);h.forEach((c,k)=>{const m=COLS.find(([key,re])=>!(key in map)&&re.test(c));if(m&&!/\d{3}/.test(c))map[m[0]]=k});
- let body=rows,ix=map;if(Object.keys(map).length>=2&&!rows[0].some(c=>typeof c==='number'))body=rows.slice(1);else ix={code:0,name:1,brand:2,qty:3,price:4,kg:5,m3:6,duty:7};
- mark();const add=body.map(r=>mkItem(Object.fromEntries(Object.entries(ix).map(([k,c])=>[k,String(r[c]??'').trim()])))).filter(i=>i.code||i.name);
- S.items=[...S.items.filter(i=>i.code||i.name||filled(i.price)),...add];if(!S.items.length)S.items=[mkItem()];open.paste=0;changed();draw();toast(add.length+' mal əlavə olundu')}
+function startImp(rows){rows=rows.filter(r=>r.some(c=>filled(c)));if(!rows.length)return toast('Cədvəldə sətir tapılmadı.');
+ const head=IM.findHead(rows);open.paste=true;open.imp={rows,head,map:IM.mapFor(rows,head)};draw();$('impbox').scrollIntoView({block:'start'})}
+function impV(){const {rows,head,map}=open.imp,b=IM.build(rows,head,map),no=[];
+ if(!map.includes('code')&&!map.includes('name'))no.push('OEM kod və ya malın adı sütununu seçin, onsuz mal əlavə olunmur.');if(!map.includes('qty'))no.push('Say sütunu seçilməyib.');if(!map.includes('price')&&!map.includes('priceT'))no.push('Qiymət sütunu seçilməyib.');
+ if(b.noQty)no.push(`${b.noQty} malın sayı yoxdur, ona görə cəm məbləğdən 1 ədəd hesablanmadı.`);
+ const c=r=>r.map(x=>String(x??'').trim()).filter(Boolean).slice(0,4).join(' | ').slice(0,60),show=v=>filled(v)?f(num(v),Math.min(6,Math.max(2,(String(num(v)).split('.')[1]||'').length))):'—';
+ return `<div class="box" id="impbox"><h3>Sütunları yoxlayın</h3><p class="sm">Hər sütunun nə olduğunu proqram başlığına görə təxmin edib. Səhvdirsə, siyahıdan düzgününü seçin.</p>
+${lab('Başlıqlar hansı sətirdədir',`<select id="im-head"><option value="-1">Başlıq yoxdur</option>${rows.slice(0,25).map((r,k)=>`<option value="${k}"${k===head?' selected':''}>${k+1}: ${esc(c(r))}</option>`).join('')}</select>`)}
+<div class="scroll"><table style="min-width:520px;margin-top:12px"><thead><tr><th>Excel-dəki sütun<th>İçindəkilər<th style="width:44%">Bu nədir</tr></thead><tbody>${map.map((m,k)=>`<tr><td><b>${esc(head>=0&&filled(rows[head][k])?rows[head][k]:(k+1)+'-ci sütun')}</b><td class="sm mute">${esc(rows.slice(head+1).map(r=>r[k]).filter(filled).slice(0,3).join('; ').slice(0,70))||'boşdur'}<td><select id="im-${k}" data-im="${k}" aria-label="Sütun ${k+1}">${IM.FIELDS.map(([v,t])=>`<option value="${v}"${v===m?' selected':''}>${t}</option>`).join('')}</select></tr>`).join('')}</tbody></table></div>
+<h3 style="margin-top:20px">Belə əlavə olunacaq: ${b.items.length} mal</h3><div class="scroll"><table id="impres" style="min-width:620px"><thead><tr><th>OEM kod<th>Ad<th>Marka<th class="r">Say<th class="r">Zay<th class="r">1 ədədin qiyməti, ${esc(S.cur)}<th class="r">1 ədədin çəkisi, kq<th class="r">1 ədədin həcmi, m³<th class="r">Rüsum, %</tr></thead><tbody>${b.items.slice(0,5).map(i=>`<tr>${[i.code,i.name,i.brand].map(v=>`<td style="padding-block:8px">${esc(v)}`).join('')}<td class="r">${filled(i.qty)?f(num(i.qty),num(i.qty)%1?2:0):'—'}${['bad','price','kg','m3','duty'].map(k=>`<td class="r">${show(i[k])}`).join('')}</tr>`).join('')}</tbody></table></div>
+${b.items.length>5?`<p class="sm mute">İlk 5 mal göstərilir.</p>`:''}${b.skipped.length?`<p class="sm mute">Yekun sətri köçürülmür: ${esc(b.skipped.join(', '))}</p>`:''}${no.map(t=>`<div class="warn">${esc(t)}</div>`).join('')}
+<div class="row" style="margin-top:12px"><button class="go" data-a="doImp"${b.items.length?'':' disabled'}>${b.items.length} malı əlavə et</button><button data-a="noImp">Ləğv et</button></div></div>`}
+function addRows(){const {rows,head,map}=open.imp,add=IM.build(rows,head,map).items.map(mkItem);if(!add.length)return;mark();
+ S.items=[...S.items.filter(i=>i.code||i.name||filled(i.price)),...add];open.paste=0;open.imp=null;changed();draw();toast(add.length+' mal əlavə olundu')}
 let xl;const XL=()=>xl||=new Promise((ok,no)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>{xl=null;no(Error('xlsx'))};document.head.append(s)});
-const table=()=>[['OEM kod','Malın adı','Marka','Sağlam say','Alış, AZN','Maya (1 ədəd), AZN','Cəmi maya, AZN','Rüsum, AZN','İdxal ƏDV-si, AZN','Topdan, AZN','Pərakəndə, AZN','Satış qiyməti, AZN','Mənfəət (1 ədəd), AZN'],...S.items.map((i,k)=>{const l=R.L[k],r=x=>+x.toFixed(4);return [i.code,i.name,i.brand,l.good,r(l.buy),r(l.unit),r(l.cost),r(l.duty),r(l.vat),r(l.whole),r(l.retail),r(l.sale),r(l.profit)]})];
+const table=()=>[['OEM kod','Malın adı','Marka','Sağlam say','Alış, AZN','Maya (1 ədəd), AZN','Cəmi maya, AZN','Rüsum, AZN','İdxal ƏDV-si, AZN','Topdan, AZN','Pərakəndə, AZN','Satış qiyməti, AZN','Mənfəət (1 ədəd), AZN','Tam zay itki, AZN'],...S.items.map((i,k)=>{const l=R.L[k],r=x=>+x.toFixed(4);return [i.code,i.name,i.brand,l.good,r(l.buy),r(l.unit),r(l.cost),r(l.duty),r(l.vat),r(l.whole),r(l.retail),r(l.sale),r(l.profit),l.good>0?0:r(l.cost)]})];
 let dl=null;
 async function xlsx(){try{const X=await XL(),wb=X.utils.book_new(),put=(a,n,w)=>{const s=X.utils.aoa_to_sheet(a);s['!cols']=w.map(wch=>({wch}));X.utils.book_append_sheet(wb,s,n)},T=R.T;
- put(table(),'Maya dəyəri',[18,30,12,...Array(10).fill(16)]);
+ put(table(),'Maya dəyəri',[18,30,12,...Array(11).fill(16)]);
  put([['Xərc','Qrup','Plan, AZN','Hesaba gedən, AZN','Bölgü','Gömrük dəyərinə daxil','Mayaya daxil'],...R.E.filter(x=>x.gross||x.plan).map(x=>[x.e.name,x.e.cat,+x.plan.toFixed(2),+x.gross.toFixed(2),BASIS[x.e.basis],x.e.customs?'Bəli':'Xeyr',x.e.inCost?'Bəli':'Xeyr'])],'Xərclər',[36,22,14,18,24,22,14]);
- put([['Partiya',S.name],['Tarix',S.date],['Təchizatçı',S.sup],...[['Malın alış dəyəri','goods'],['Xərclər','exp'],['Gömrük dəyəri','cv'],['Rüsum','duty'],['Gömrük yığımı','fee'],['İdxal ƏDV-si','vat'],['Partiyanın maya dəyəri','cost'],['Gözlənilən mənfəət','profit']].map(([t,k])=>[t+', AZN',+T[k].toFixed(2)])],'Yekun',[32,22]);
+ put([['Partiya',S.name],['Tarix',S.date],['Təchizatçı',S.sup],...[['Malın alış dəyəri','goods'],['Xərclər','exp'],['Gömrük dəyəri','cv'],['Rüsum','duty'],['Gömrük yığımı','fee'],['İdxal ƏDV-si','vat'],['Partiyanın maya dəyəri','cost'],['Tam zay malın itkisi','loss'],['Gözlənilən mənfəət','profit']].map(([t,k])=>[t+', AZN',+T[k].toFixed(2)])],'Yekun',[32,22]);
  await dl.save({filename:`Maya ${S.name||'partiya'} ${S.date}.xlsx`.replace(/[\\/:*?"<>|]/g,'-'),data:X.write(wb,{type:'array',bookType:'xlsx'})})}
  catch(e){if(e?.code!=='declined')toast('Excel faylı yüklənmədi. "Cədvəli kopyala" ilə Excel-ə yapışdıra bilərsiniz.')}}
 
 // ---------- hadisələr ----------
 const A={
 new:async()=>{const p=list[0];await flush();const s=mk(p?{vatPayer:p.vatPayer,duty:p.duty,mWhole:p.mWhole,mRetail:p.mRetail,round:p.round,cur:p.cur,rates:{...p.rates}}:{});S=s;undo=[];open={};tab='mal';$('undo').disabled=true;changed();draw();$('s.name')?.focus()},
-paste:()=>{open.paste=!open.paste;draw()},own:()=>{open.own=!open.own;draw();$('n-name')?.focus()},
-doPaste:()=>addRows($('ptext').value.split(/\r?\n/).map(l=>l.split(l.includes('\t')?'\t':';').map(c=>c.trim()))),
+paste:()=>{open.paste=!open.paste;open.imp=null;draw()},doImp:addRows,noImp:()=>{open.imp=null;draw()},own:()=>{open.own=!open.own;draw();$('n-name')?.focus()},
+doPaste:()=>startImp($('ptext').value.split(/\r?\n/).map(l=>l.split(l.includes('\t')?'\t':';').map(c=>c.trim()))),
 addi:()=>{mark();const i=mkItem();S.items.push(i);changed();draw();$(`i.${i.id}.code`).focus()},
 deli:i=>{mark();S.items=S.items.filter(x=>x.id!==i);S.exps.forEach(e=>{if(e.target===i)e.target=''});if(!S.items.length)S.items=[mkItem()];changed();draw();toast('Mal silindi. "Geri al" ilə qaytara bilərsiniz.')},
 dele:i=>{mark();S.exps=S.exps.filter(x=>x.id!==i);changed();draw();toast('Xərc silindi. "Geri al" ilə qaytara bilərsiniz.')},
@@ -225,8 +243,9 @@ det:i=>{open[i]=!open[i];draw()},
 addown:()=>{const v=k=>$('n-'+k).value.trim();if(!v('name')){toast('Xərcin adını yazın.');return $('n-name').focus()}mark();
  const b={name:v('name'),cat:v('cat')||'Digər',mode:v('mode'),cur:v('cur'),basis:v('basis'),customs:$('n-customs').checked};S.exps.push(mkExp({...b,plan:v('plan'),own:true}));
  if($('n-tpl').checked&&!set.tpl.some(t=>t.name===b.name)){set.tpl.push(b);if(!S.sample||db||local)saveSet()}open.own=0;changed();draw();toast(`"${b.name}" əlavə olundu və maya dəyərinə qoşuldu`)},
+tax:()=>{mark();S.tax=taxNow();changed();draw();toast('Yeni dərəcələr bu partiyaya tətbiq olundu')},
 delt:k=>{set.tpl.splice(+k,1);saveSet();draw()},
-copy:async()=>{await flush();const s=plain(S);delete s.sample;s.id=uid();s.name=(s.name||'Adsız partiya')+' (surət)';s.date=today();['cvOver','dutyOver','vatOver','feeOver'].forEach(k=>s[k]='');s.exps.forEach(e=>e.act='');S=s;undo=[];changed();draw();toast('Surət yaradıldı')},
+copy:async()=>{await flush();const s=plain(S);delete s.sample;s.id=uid();s.tax=taxNow();s.name=(s.name||'Adsız partiya')+' (surət)';s.date=today();['cvOver','dutyOver','vatOver','feeOver'].forEach(k=>s[k]='');s.exps.forEach(e=>e.act='');S=s;undo=[];changed();draw();toast('Surət yaradıldı')},
 dels:async()=>{if(S.sample)return toast('Nümunə yadda saxlanmır, silməyə ehtiyac yoxdur.');if(!open.dels){open.dels=1;return draw()}clearTimeout(timer);dirty=false;while(busy)await new Promise(r=>setTimeout(r,60));const id=S.id;
  try{if(db)await db.doc('shipments/'+id).delete();list=list.filter(x=>x.id!==id);if(!db)localStorage.setItem('maya',JSON.stringify({list,set}));S=list[0]?plain(list[0]):sample();undo=[];open={};draw();say('Partiya silindi')}catch(e){toast('Partiya silinmədi. Yenidən cəhd edin.')}},
 tsv:async()=>{try{await navigator.clipboard.writeText(table().map(r=>r.map(c=>typeof c==='number'?String(c).replace('.',','):c).join('\t')).join('\n'));toast('Kopyalandı. Excel-də yapışdırın.')}catch(e){toast('Kopyalamaq alınmadı.')}},xlsx};
@@ -242,22 +261,24 @@ function write(el){const k=el.dataset.k;if(!k)return;const p=k.split('.'),v=el.t
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('katl').innerHTML=katT();return}write(e.target)});
 document.addEventListener('change',async e=>{const t=e.target,k=t.dataset.k||'';
  if(t.id==='addcur'&&t.value){mark();S.rates[t.value]='';const c=t.value;changed();draw();$('rate.'+c).focus();return}
- if(t.id==='file'&&t.files[0]){try{const X=await XL(),w=X.read(await t.files[0].arrayBuffer());addRows(X.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,defval:''}))}catch(x){toast('Fayl oxunmadı. Cədvəli kopyalayıb yapışdırın.')}return}
+ if(t.id==='im-head'){open.imp.head=+t.value;open.imp.map=IM.mapFor(open.imp.rows,+t.value);draw();$('im-head').focus();return}
+ if(t.dataset.im){const m=open.imp.map,n=+t.dataset.im;if(t.value)m.forEach((v,j)=>{if(v===t.value)m[j]=''});m[n]=t.value;draw();$('im-'+n).focus({preventScroll:true});return}
+ if(t.id==='file'&&t.files[0]){try{const X=await XL(),w=X.read(await t.files[0].arrayBuffer());startImp(X.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,defval:''}))}catch(x){toast('Fayl oxunmadı. Cədvəli kopyalayıb yapışdırın.')}return}
  if(/^i\..*\.code$/.test(k)){const i=S.items.find(x=>x.id===k.split('.')[1]),o=i&&!i.name&&nk(i.code)&&catalog().get(nk(i.code));if(o){['name','brand','kg','m3','duty'].forEach(x=>{if(!filled(i[x])){i[x]=o.i[x];$(`i.${i.id}.${x}`).value=i[x]}});changed();outs();toast('Məlumat kataloqdan dolduruldu')}}
  if(t.tagName==='SELECT'&&k||t.type==='checkbox'&&k){draw();$(k)?.focus({preventScroll:true})}
  if(k==='s.name'||k==='s.date'){const o=$('pick').selectedOptions[0];if(o&&!S.sample)o.textContent=`${S.name||'Adsız partiya'}, ${S.date}`}});
 
 // ---------- yükləmə ----------
 let hot=null;
-function got(l){list=l.sort((a,b)=>(b.at||0)-(a.at||0));if(!ready){ready=true;const h=hot?.S;if(hot?.tab)tab=hot.tab;S=h?h:list[0]?plain(list[0]):sample();draw();if(h&&hot.dirty)changed();if(!dirty)say(list.length?list.length+' partiya yadda saxlanılıb':'Hələ öz partiyanız yoxdur')}
+function got(l){freeze(l);list=l.sort((a,b)=>(b.at||0)-(a.at||0));if(!ready){ready=true;const h=hot?.S;if(h)freeze([h]);settle().catch(()=>{});if(hot?.tab)tab=hot.tab;S=h?h:list[0]?plain(list[0]):sample();draw();if(h&&hot.dirty)changed();if(!dirty)say(list.length?list.length+' partiya yadda saxlanılıb':'Hələ öz partiyanız yoxdur')}
  else if(!dirty&&!busy){const r=list.find(x=>x.id===S.id);if(r&&(r.at||0)>(S.at||0)&&!document.activeElement?.dataset?.k){S=plain(r);draw()}else{const p=$('pick').value;$('pick').innerHTML=(S.sample?'<option value="sample">Nümunə partiya</option>':'')+list.map(s=>`<option value="${esc(s.id)}">${esc(s.name||'Adsız partiya')}, ${esc(s.date)}</option>`).join('');$('pick').value=p}}
  else{const k=list.findIndex(x=>x.id===S.id);if(k>=0)list[k]=S;else if(!S.sample)list.unshift(S)}}
 async function start(d){hot=d&&d.S?d:null;
  const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
  use('downloads').then(x=>{dl=x;if(x&&S&&tab==='netice')draw()});
  const slow=setTimeout(()=>say('Yaddaş gec cavab verir, gözləyin…'),10000);db=await use('db');
- if(!db){clearTimeout(slow);local=true;let o={};try{o=JSON.parse(localStorage.getItem('maya')||'{}')}catch(e){}if(o.set)set={...DEF,...o.set};got(o.list||[]);return say('Ümumi yaddaş əlçatan deyil. Məlumat yalnız bu brauzerdə saxlanılır.')}
- try{const c=await db.doc('config/main').get();if(c.exists)set={...structuredClone(DEF),...plain(c.data())}}catch(e){}
+ if(!db){clearTimeout(slow);local=true;let o={};try{o=JSON.parse(localStorage.getItem('maya')||'{}')}catch(e){}if(o.set)set={...DEF,...o.set};cfgOk=true;got(o.list||[]);return say('Ümumi yaddaş əlçatan deyil. Məlumat yalnız bu brauzerdə saxlanılır.')}
+ try{const c=await db.doc('config/main').get();if(c.exists)set={...structuredClone(DEF),...plain(c.data())};cfgOk=true}catch(e){toast('Ayarlar yüklənmədi. Proqramı yenidən açın.')}
  db.collection('shipments').onSnapshot(s=>{if(!ready&&!s.docs.length&&s.metadata?.fromCache)return;clearTimeout(slow);got(s.docs.map(x=>plain(x.data())))},()=>{clearTimeout(slow);say('Partiyalar yüklənmədi. Səhifəni yeniləyin.')})}
 const hr=window.claude?.hot;hr?.ready?hr.ready(start):start(hr?.data??{});
 }</script></body></html>

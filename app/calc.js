@@ -14,7 +14,9 @@
   const filled = v => String(v ?? '').trim() !== '';
   const sum = a => a.reduce((x, y) => x + y, 0);
 
-  function calc(s, set) {
+  // s.tax: partiyanın öz dərəcələri. Köhnə partiyada yoxdursa, ümumi ayarlar işlənir.
+  function calc(s, common) {
+    const set = s.tax || common;
     const warn = [];
     const rate = c => c === 'AZN' ? 1 : num((s.rates || {})[c]);
     const noRate = new Set();
@@ -109,10 +111,13 @@
       l.whole = up(l.unit * (1 + num(s.mWhole) / 100) * g);
       l.retail = up(l.unit * (1 + num(filled(i.m) ? i.m : s.mRetail) / 100) * g);
       l.sale = filled(i.sale) ? num(i.sale) : l.retail;
-      l.profit = l.sale / g - l.unit;
-      l.margin = l.sale ? l.profit / (l.sale / g) * 100 : 0;
+      l.profit = l.good > 0 ? l.sale / g - l.unit : 0;
+      l.margin = l.good > 0 && l.sale ? l.profit / (l.sale / g) * 100 : 0;
     });
-    T.revenue = sum(L.map(l => l.sale * l.good)); T.profit = sum(L.map(l => l.profit * l.good));
+    T.revenue = sum(L.map(l => l.sale * l.good)); 
+    // hamısı zay olan malın xərci heç bir satışla qayıtmır, ona görə mənfəətdən çıxılır
+    T.loss = sum(L.filter(l => !(l.good > 0)).map(l => l.cost));
+    T.profit = sum(L.map(l => l.profit * l.good)) - T.loss;
 
     noRate.forEach(c => warn.push(`${c} məzənnəsi yazılmayıb. Bu valyutadakı məbləğlər hələ hesaba daxil deyil.`));
     if (missing.has('kg')) warn.push('Bəzi malların çəkisi yazılmayıb. Çəkiyə görə bölünən xərclər həmin mallara düşmür.');
@@ -121,7 +126,7 @@
       if ((x.e.mode === 'kg' && !T.kg || x.e.mode === 'm3' && !T.m3) && num(filled(x.e.act) ? x.e.act : x.e.plan))
         warn.push(`"${x.e.name}" xərci ${x.e.mode === 'kg' ? 'çəkiyə' : 'həcmə'} görə hesablanır, amma mallarda bu göstərici yoxdur.`);
     });
-    if (L.some(l => l.qty > 0 && !l.good && l.cost)) warn.push('Bir malın bütün sayı zay göstərilib. Onun xərci satıla bilən mala düşmür.');
+    if (L.some(l => l.qty > 0 && !l.good && l.cost)) warn.push('Bütün sayı zay olan mal var. Onun xərci başqa malların mayasına düşmür, bütövlükdə mənfəətdən çıxılır.');
     if (s.items.some((i, k) => num(i.price) && !L[k].qty)) warn.push('Qiyməti olan, amma sayı yazılmayan mal var.');
     return { L, E, T, warn };
   }

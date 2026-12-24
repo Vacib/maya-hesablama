@@ -16,21 +16,37 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run setup
-      - name: Quraşdır və yoxla
+      - name: Quraşdır və yoxla (1.0.0-dan yeniləmə daxil)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $p = Start-Process dist\Maya-Hesablama-Setup.exe -ArgumentList '/S' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Setup kodu: $($p.ExitCode)" }
+          function Setup($f) {
+            $p = Start-Process $f -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup kodu: $($p.ExitCode)" }
+          }
+          function Check($mode) {
+            node test/smoke.js $exe $mode
+            if ($LASTEXITCODE -ne 0) { throw "Yoxlama kecmedi: $mode" }
+          }
           $exe = "$env:LOCALAPPDATA\Programs\Maya Hesablama\Maya Hesablama.exe"
-          if (!(Test-Path $exe)) { throw "Proqram tapilmadi" }
+          node test/unit.js
+          if ($LASTEXITCODE -ne 0) { throw "Hesablama testi kecmedi" }
+          gh release download v1.0.0 -p Maya-Hesablama-Setup.exe -D old
+          if ($LASTEXITCODE -ne 0) { throw "1.0.0 endirilmedi" }
+          Setup old\Maya-Hesablama-Setup.exe
+          Check old
+          Setup dist\Maya-Hesablama-Setup.exe
+          $v = (Get-Item $exe).VersionInfo.ProductVersion
+          if ($v -notlike "$(node -p "require('./package.json').version")*") { throw "Versiya yenilenmedi: $v" }
           if (!(Test-Path "$([Environment]::GetFolderPath('Desktop'))\Maya Hesablama.lnk")) { throw "Nisan yoxdur" }
-          node test/smoke.js $exe
-          if ($LASTEXITCODE -ne 0) { throw "Yoxlama kecmedi" }
+          Check new
+          Check fresh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ekran
-          path: screen.png
+          path: screen*.png
           if-no-files-found: ignore
       - name: Buraxılış
         shell: bash
@@ -39,4 +55,4 @@ jobs:
         run: |
           v="v$(node -p "require('./package.json').version")"
           if gh release view "$v" >/dev/null 2>&1; then echo "$v artıq var"; exit 0; fi
-          gh release create "$v" dist/Maya-Hesablama-Setup.exe --target "$GITHUB_SHA" --title "Maya Hesablama $v" --notes "Windows 10/11 (64-bit). Maya-Hesablama-Setup.exe faylını endirib açın. Mavi xəbərdarlıqda: More info → Run anyway."
+          gh release create "$v" dist/Maya-Hesablama-Setup.exe --target "$GITHUB_SHA" --title "Maya Hesablama $v" --notes-file RELEASE.md
