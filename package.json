@@ -1,0 +1,56 @@
+{
+ "name": "maya-hesablama",
+ "productName": "Maya Hesablama",
+ "version": "1.0.0",
+ "description": "Xaricden gelen ehtiyat hisselerinin maya deyeri",
+ "author": "Maya Hesablama",
+ "main": "main.js",
+ "private": true,
+ "scripts": {
+  "start": "electron .",
+  "setup": "electron-builder --win nsis --x64"
+ },
+ "build": {
+  "appId": "az.maya.hesablama",
+  "files": [
+   "main.js",
+   "preload.js",
+   "app/**/*"
+  ],
+  "electronLanguages": [
+   "en-US",
+   "ru",
+   "tr"
+  ],
+  "directories": {
+   "output": "dist"
+  },
+  "win": {
+   "target": "nsis",
+   "icon": "icon.png",
+   "signAndEditExecutable": true
+  },
+  "nsis": {
+   "oneClick": false,
+   "perMachine": false,
+   "allowToChangeInstallationDirectory": true,
+   "createDesktopShortcut": "always",
+   "createStartMenuShortcut": true,
+   "shortcutName": "Maya Hesablama",
+   "artifactName": "Maya-Hesablama-Setup.exe",
+   "deleteAppDataOnUninstall": false,
+   "include": "installer.nsh",
+   "installerLanguages": [
+    "tr_TR",
+    "ru_RU",
+    "en_US"
+   ]
+  },
+  "publish": null
+ },
+ "devDependencies": {
+  "electron": "^45.8.2",
+  "electron-builder": "^26.18.0",
+  "playwright-core": "^1.66.1"
+ }
+}

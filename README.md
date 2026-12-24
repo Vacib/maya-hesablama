@@ -1,1 +1,19 @@
-# maya-hesablama
+# Maya Hesablama
+
+Xaricdən gətirilən avtomobil ehtiyat hissələrinin maya dəyərini hesablayan Windows proqramı. İnternetsiz işləyir, məlumatlar istifadəçinin öz kompüterində saxlanır.
+
+## Quraşdırma
+
+1. **Releases** bölməsindən `Maya-Hesablama-Setup.exe` faylını endirin (Windows 10 və ya 11, 64-bit).
+2. Faylı açın. Mavi xəbərdarlıq çıxsa, **More info → Run anyway** basın: proqramın rəqəmsal imzası yoxdur.
+3. Masaüstündəki **Maya Hesablama** nişanını açın.
+
+Ehtiyat nüsxə: **Fayl → Ehtiyat nüsxə saxla**.
+
+15% rüsum başlanğıc rəqəmdir. Dəqiq dərəcə malın XİF MN kodundan asılıdır, onu gömrük brokerindən öyrənin.
+
+## Tərtibatçı üçün
+
+- `app/calc.js`: hesablama, `app/index.html`: pəncərə, `main.js`: yaddaş və menyu.
+- `npm ci`, sonra `npm start`; Setup üçün `npm run setup` (Windows-da).
+- `main` budağına göndərilən hər dəyişiklik Windows-da yığılır, quraşdırılır və yoxlanır. `package.json`-da versiya artırılanda yeni buraxılış yaranır.
