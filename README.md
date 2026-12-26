@@ -14,7 +14,7 @@ Ehtiyat nüsxə: **Fayl → Ehtiyat nüsxə saxla**.
 
 ## Tərtibatçı üçün
 
-- `app/calc.js`: hesablama, `app/index.html`: pəncərə, `main.js`: yaddaş və menyu.
+- `app/calc.js`: hesablama, `app/index.html` və `app/ui.js`: pəncərə, `main.js`: yaddaş və menyu.
 - `app/trade.js`: anbar, satış, alış hesabı. `nusxe.js`: gündəlik nüsxə.
 - `lisenziya.js`: lisenziya. `lisenziya.json`-da `publicKey` boşdursa, lisenziya tələb olunmur. Satıcının gizli açarını heç vaxt bura qoymayın.
 - `npm ci`, sonra `npm start`; Setup üçün `npm run setup` (Windows-da).

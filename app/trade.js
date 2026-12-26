@@ -2,17 +2,25 @@
 (function (root) {
   const { calc, num, filled } = root.Maya, IN = 'Anbardadır';
   const nk = c => String(c || '').toUpperCase().replace(/[\s\-_.\/]/g, '');
-  const keyOf = i => nk(i.code) || ((i.name || '') + (i.brand || '')).trim().toUpperCase();
+  // Açar kod və markadır. Markasız sətir həmin kodun ən əvvəlki markasına qoşulur.
+  function keys(list) {
+    const first = new Map();
+    [...list].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id))).forEach(s => s.items.forEach(i => {
+      const c = nk(i.code), b = nk(i.brand); if (c && b && !first.has(c)) first.set(c, b);
+    }));
+    return i => { const c = nk(i.code); return c ? c + '|' + (nk(i.brand) || first.get(c) || '') : ((i.name || '') + (i.brand || '')).trim().toUpperCase(); };
+  }
+  const came = s => String(s.arr || s.date); // anbara gəldiyi gün, yazılmayıbsa partiyanın tarixi
   const sum = a => a.reduce((x, y) => x + y, 0);
 
   function book(list, set, sales) {
-    const P = new Map(), lost = [];
-    [...list].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id))).forEach(s => {
+    const P = new Map(), lost = [], keyOf = keys(list);
+    [...list].sort((a, b) => came(a).localeCompare(came(b)) || String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id))).forEach(s => {
       const r = calc(s, set), t = s.tax || set;
       s.items.forEach((i, k) => {
         const l = r.L[k], key = keyOf(i); if (!key || !l.qty) return;
-        if (s.status === IN && !(l.good > 0)) lost.push({ date: s.date, cost: l.cost });
-        if (!P.has(key)) P.set(key, { key, lots: [], got: 0, way: 0, sold: 0, left: 0, value: 0, miss: 0 });
+        if (s.status === IN && !(l.good > 0)) lost.push({ date: came(s), cost: l.cost });
+        if (!P.has(key)) P.set(key, { key, code: nk(i.code), lots: [], got: 0, way: 0, sold: 0, left: 0, value: 0, miss: 0 });
         const o = P.get(key); o.i = i;
         o.lots.push({ s, i, l, here: s.status === IN, left: s.status === IN ? l.good : 0, g: s.vatPayer ? 1 + num(t.vat) / 100 : 1 });
         if (s.status === IN) o.got += l.good; else o.way += l.good;
@@ -24,11 +32,11 @@
       const gross = sum(s.items.map(i => num(i.qty) * num(i.price))), d = gross ? Math.min(Math.max(num(s.disc), 0), gross) / gross : 0;
       const L = s.items.map(i => {
         const ret = num(i.ret), bad = num(i.retBad), out = Math.max(num(i.qty) - ret, 0), kept = Math.max(out - bad, 0), rev = kept * num(i.price) * (1 - d);
-        const o = P.get(i.key) || byRef.get(i.ref); let need = out, cost = 0, net = 0;
-        if (o) { for (const x of o.lots) { const q = Math.min(need, x.left); if (q > 0) { x.left -= q; need -= q; cost += q * x.l.unit; net += rev * q / out / x.g; } } }
-        if (need > 0) { const x = o && (o.lots.filter(x => x.l.good > 0).at(-1)); cost += need * (x ? x.l.unit : num(i.cost)); net += out ? rev * need / out / (x ? x.g : 1) : 0; if (o) o.miss += need; }
+        const o = byRef.get(i.ref) || P.get(i.key) || P.get(keyOf(i)); let need = out, cost = 0, inv = 0, src = '';
+        if (o) { for (const x of o.lots) { const q = Math.min(need, x.left); if (q > 0) { src ||= x.i.id; x.left -= q; need -= q; cost += q * x.l.unit; inv += q / out / x.g; } } }
+        if (need > 0) { const x = o && (o.lots.filter(x => x.l.good > 0).at(-1)); cost += need * (x ? x.l.unit : num(i.cost)); inv += need / out / (x ? x.g : num(i.vat) || 1); if (o) o.miss += need; }
         if (o) o.sold += out;
-        return { out, kept, rev, cost, profit: net - cost, miss: need, price: num(i.price) * (1 - d) };
+        return { out, kept, rev, cost, profit: rev * inv - cost, g: inv ? 1 / inv : 1, src, miss: need, price: num(i.price) * (1 - d) };
       });
       const total = sum(L.map(l => l.rev)), paid = sum((s.pays || []).map(p => num(p.sum)));
       S.set(s.id, { L, gross, disc: gross * d, total, paid, debt: Math.round((total - paid) * 100) / 100, cost: sum(L.map(l => l.cost)), profit: sum(L.map(l => l.profit)) });
@@ -39,7 +47,7 @@
       o.last = g.at(-1); o.prev = g.at(-2);
       const p = g.filter(x => x.here).at(-1) || g.at(-1); o.whole = p ? p.l.whole : 0; o.retail = p ? p.l.sale : 0;
     });
-    return { P, S, lost };
+    return { P, S, lost, keyOf, byCode: c => [...P.values()].filter(o => o.code && o.code === nk(c)) };
   }
 
   // "camry 2015 əyləc": sözlər ad, kod, marka, əvəzedici və uyğun avtomobildə axtarılır, il aralığa düşməlidir
@@ -53,7 +61,11 @@
     return fits.some(f => rest.every(w => f.includes(w) || /^(19|20)\d\d$/.test(w) && years(f, +w)));
   }
   function years(f, y) {
-    for (const m of f.matchAll(/\b((?:19|20)\d\d)(?:\s*(-|–|—|\+)\s*((?:19|20)\d\d)?)?/g)) { const a = +m[1], b = m[3] ? +m[3] : m[2] ? 9999 : a; if (y >= a && y <= b) return true; }
+    // 2012, 2012-2017, 2012-17, 2012+, 2012-, 2012-ci ildən
+    for (const m of f.matchAll(/\b((?:19|20)\d\d)(?:\s*[-–—]\s*((?:19|20)\d\d|\d\d)(?!\d)|(\s*\+|\s*[-–—]?\s*(?:c[iu] il)?d[ea]n\b|\s*[-–—]\s*(?=$|[,)])))?/g)) {
+      const a = +m[1]; let b = m[3] ? 9999 : a; if (m[2]) { b = +(m[2].length === 2 ? m[1].slice(0, 2) + m[2] : m[2]); if (b < a && m[2].length === 2) b += 100; }
+      if (y >= a && y <= b) return true;
+    }
     return false;
   }
   const crosses = p => String(p?.cross || '').split(/[,;\n]/).map(nk).filter(Boolean);
@@ -90,5 +102,5 @@
     }
     return out;
   }
-  root.MayaTrade = { IN, nk, keyOf, book, match, crosses, dutyFor, buy, ratios, cbar };
+  root.MayaTrade = { IN, nk, book, match, crosses, dutyFor, buy, ratios, cbar };
 })(typeof window === 'undefined' ? globalThis : window);

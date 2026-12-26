@@ -38,6 +38,26 @@ const fig=(p,t)=>p.$$eval('#sum .figs>div',(d,t)=>d.find(x=>x.textContent.starts
  [a,p]=await go();await T('satis');assert.equal(await fig(p,'Satış'),'90,00 ₼');assert.match(await p.textContent('#brand'),/Avto/);
  // lisenziya: açar yaradılır, müştəriyə açar verilir
  await T('ayar');assert.match(await p.textContent('#lic'),/tələb olunmur/);assert.match(await p.textContent('#mcode'),/^[0-9A-F]{4}(-[0-9A-F]{4}){2}$/);await p.click('#lic summary');await p.click('[data-a=licCreate]');await p.fill('#ln','Əli');await p.fill('#lm','AB12-CD34-EF56');await p.click('[data-a=licMake]');assert((await p.inputValue('#lout')).length>80);
+ // 2.0.1
+ const count=async()=>fig(p,'Qalıq'),val=k=>p.inputValue(`[id="${k}"]`),st=()=>p.evaluate(()=>window.maya.all());
+ await T('mal');await p.click('[data-a=copy]');await toast('Surət');assert.equal(await val('s.status'),'Sifariş verilib');await T('kat');assert.equal(await count(),'12 ədəd');
+ await p.waitForTimeout(900);{const o=Object.entries(await st()).filter(([k])=>k.startsWith('shipments/')).map(([,v])=>v);assert.equal(new Set(o.flatMap(s=>s.items.map(i=>i.id))).size,4);assert(o.find(s=>s.name==='P1').arr)}
+ // rüsum: kod dəyişəndə köhnə faiz qalmır, əl ilə yazılan qalır
+ await T('mal');const hs=p.locator('[aria-label="XİF MN kodu"]').first(),du=p.locator('[aria-label="Rüsum"]').first();assert.equal(await du.inputValue(),'5');await hs.fill('8421 23');await hs.press('Tab');assert.equal(await du.inputValue(),'');await du.fill('7');await hs.fill('8708 30');await hs.press('Tab');assert.equal(await du.inputValue(),'7');await toast('7% qaldı');
+ // məzənnə gələnə qədər partiya dəyişir
+ await a.evaluate(({ipcMain})=>{ipcMain.removeHandler('cbar');ipcMain.handle('cbar',async()=>{await new Promise(r=>setTimeout(r,700));return{date:'x',rates:{USD:9}}})});
+ const opt=async t=>p.selectOption('#pick',await p.$$eval('#pick option',(o,t)=>o.find(x=>x.textContent.startsWith(t)).value,t));await p.waitForTimeout(900);await p.click('[data-a=cbar]');await opt('P1, ');await toast('yazılmadı');assert.notEqual(await val('rate.USD'),'9');
+ await opt('P1 (surət)');await p.click('[data-a=dels]');await p.click('[data-a=dels]');await p.waitForFunction(()=>document.getElementById('pick').options.length===1);
+ // kod düzələndə uyğun avtomobil qalır, satış da
+ await p.locator('[aria-label="OEM kod"]').first().fill('04465-99999');await p.locator('[aria-label="OEM kod"]').first().press('Tab');await T('kat');await p.fill('#q','camry 2015');assert.match(await p.textContent('#katl'),/04465-99999/);await p.fill('#q','');assert.equal(await count(),'12 ədəd');
+ // geri al satışda görünmür; mənfi endirim; iki dəfə basmaq
+ await T('satis');assert.equal(await p.isVisible('#undo'),false);await p.fill('#sq','GDB3426');await p.press('#sq','Enter');await p.fill('[id="g-ct.disc"]','-20');await p.click('[data-a=sell]');await toast('mənfi ola bilməz');await p.fill('[id="g-ct.disc"]','');
+ await p.dblclick('[data-a=sell]');await toast('№2');await p.waitForTimeout(300);assert.equal(Object.keys(await st()).filter(k=>k.startsWith('sales/')).length,2);await p.evaluate(()=>{});
+ // axtarış
+ await p.selectOption('#g-per','gun');await p.fill('#ss','əli');assert.equal(await p.locator('#salel [data-a=opens]').count(),1);await p.fill('#ss','№2');assert.equal(await p.locator('#salel [data-a=opens]').count(),1);await shot('axtaris');await p.click('[data-a=dsale]');await p.click('[data-a=dsale]');await toast('silindi');await p.fill('#ss','');
+ // PDF internetə çıxmır, səhifədə yad skript işləmir
+ {const http=require('http');let hit=0;const s=http.createServer((q,r)=>{hit++;r.end()});await new Promise(r=>s.listen(0,'127.0.0.1',r));const u=`http://127.0.0.1:${s.address().port}/x`;await p.evaluate(u=>window.maya.pdf('yad.exe',`<img src="${u}"><style>body{background:url(${u})}</style>salam`),u);await has('yad.exe.pdf');assert.equal(hit,0);s.close();
+  await p.evaluate(()=>{const d=document.createElement('div');d.innerHTML='<img src=x onerror="window.pis=1">';document.body.append(d)});await p.waitForTimeout(300);assert.equal(await p.evaluate(()=>window.pis),undefined)}
  // satış silinir, mal qayıdır
  await T('satis');await p.click('[data-a=opens]');await p.click('[data-a=dsale]');await p.click('[data-a=dsale]');await toast('silindi');await T('kat');assert.equal(await fig(p,'Qalıq'),'15 ədəd');
  await close(a);console.log('2.0 OK',D)})().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)});
